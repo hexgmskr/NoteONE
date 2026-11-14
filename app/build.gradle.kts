@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
@@ -59,8 +60,11 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        // Java 源码与 Kotlin 统一到 17：Android 16 / AGP 9 的常规基线。
+        // Java 11 是模板遗留值；Kotlin 原先未显式声明，会随 JDK 版本漂移
+        // （在 JDK 25 上会回退到 JVM_24），所以两处都写死。
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
         compose = true
@@ -72,6 +76,14 @@ android {
         getByName("androidTest") {
             assets.srcDir("$projectDir/schemas")
         }
+    }
+}
+
+// Kotlin 的字节码目标必须显式声明：不写会跟随运行 Gradle 的 JDK 版本
+// （在 JDK 25 上会回退到 JVM_24），导致构建结果随机器变化。
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
