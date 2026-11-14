@@ -20,19 +20,10 @@ build/
 local.properties
 
 # ---- IDE ----
+# 整个 .idea/ 都是本机 IDE 状态：不入库，本机保留，IDE 会按需重建。
+# 共享代码风格改由根目录 .editorconfig 承担。
+/.idea/
 *.iml
-.idea/caches
-.idea/libraries
-.idea/modules.xml
-.idea/workspace.xml
-.idea/tasks.xml
-.idea/gradle.xml
-.idea/navEditor.xml
-.idea/assetWizardSettings.xml
-.idea/dictionaries
-.idea/deploymentTargetSelector.xml
-.idea/deploymentTargetDropDown.xml
-.idea/render.experimental.xml
 .DS_Store
 .kotlin/
 
