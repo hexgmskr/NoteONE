@@ -2,44 +2,51 @@
 
 [简体中文](README.md) | **English**
 
-**Local-encrypted, tag-based archiving & filtering. Targets Xiaomi 14 (Android 16+).**
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Android%2016%2B-green.svg)
+![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)
 
-**100% AI-generated (Claude Code + deepseekv4.1flash + mimo v2.6pro).**
+Local-encrypted, faceted-tag archiving app for notes. Paste a record → tag it → archive it. All data stays on this device; the app never accesses the network. Built for single-device personal use (Xiaomi 14 / Android 16+).
 
-> Note: the app UI and the project documentation (`docs/`, `CLAUDE.md`) are written in Chinese.
+> **Read this first**: all data lives only on this device. The recovery key (a ciphertext plus your master password) is the only key to the database, while the exported file IS the data — **you need both**. Back up the recovery key offline as soon as you create it, or nobody can recover your data if it's lost.
 
-## Features
+## Quick start
 
-- **Faceted tags**: in `#短视频#萌宠#延时摄影`, each tag belongs to its own dimension
-  (length / topic / technique). No preset dimensions or values — you create everything;
-  rename / merge / delete and custom display order are supported.
-- **Full-database + envelope encryption**: SQLCipher encrypts the whole database; one random
-  DEK is wrapped twice — an Android Keystore hardware key (daily use, fingerprint unlock) and
-  a master-password-derived key (PBKDF2, 600k iterations; for device migration / emergency).
-- **Fingerprint unlock**: system BiometricPrompt; verification is required on cold start, with
-  a 60-second grace period when switching out and back; the master password is always a fallback.
-- **High-security mode** (optional, off by default): enrolling a new fingerprint invalidates the
-  hardware-key copy, with a complete "invalidate → guide → rebuild" recovery loop.
-- **Export / import**: encrypted or plaintext JSON (with `schema_version`), the disaster-recovery channel.
-- **No network**: `USE_BIOMETRIC` is the only permission in the manifest; `allowBackup=false`,
-  so system cloud backup can never touch your data.
+**Install**: download the signed APK from [GitHub Releases](https://github.com/hexgmskr/NoteONE/releases/latest). Requires Android 16 or above.
 
-## Build
+**Before your first entry**:
+
+1. Open the app and follow the prompt to create a recovery key — set a **long master password of your own** (at least 12 characters).
+2. Immediately "Export a backup file" and store that ciphertext offline.
+3. Go back to "Recovery key" and enable fingerprint unlock. From then on, fingerprint is the daily path; the master password always remains a fallback.
+
+## App showcase
+
+**Records and tags**: tap "+" to paste content and add tags. Tags are faceted — each belongs to a dimension of your own making (e.g. length / topic / technique), with no presets. Filtering is OR within a dimension and AND across dimensions. In tag management you can rename, merge, delete, and reorder tags.
+
+![New record, record list, and tag management](docs/images/screenshot-notes-tags.png)
+
+**Security and backup**: "Recovery key" manages your master password, fingerprint unlock, and high-security mode; "Export / Import" handles backup and restore. High-security mode is off by default — enabling it makes a new fingerprint invalidate the key.
+
+![Recovery key and export/import screens](docs/images/screenshot-security.jpg)
+
+Export can be encrypted or plaintext. Migration path: install the app → "Restore from backup" to import the recovery key → "Restore from export file" to import the data. Content and tags come back unchanged; record IDs are reassigned.
+
+---
+
+## Build from source
 
 Requirements:
 
 - Android SDK: `compileSdk 37` / `minSdk 36` / `targetSdk 37`
 - JDK 17+ to launch Gradle (daemon JVM target: see `gradle/gradle-daemon-jvm.properties`)
-- **Bring your own signing key.** The build intentionally does NOT silently fall back to a debug
-  signature (that would produce packages that install but can never be upgraded). A missing
-  `keystore.properties` fails the build:
+- **Bring your own signing key.** Silent fallback to a debug signature is deliberately unsupported (silent debug signing blocks upgrades); a missing `keystore.properties` fails the build:
 
 ```bash
 keytool -genkeypair -keystore noteone.p12 -alias noteone -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Create `keystore.properties` in the project root (**not** committed; use forward slashes —
-backslashes are eaten by properties parsing):
+Create `keystore.properties` in the project root (**not** committed; forward slashes only):
 
 ```properties
 storeFile=/absolute/path/noteone.p12
@@ -53,18 +60,22 @@ keyPassword=…
 ./gradlew :app:assembleRelease   # release build (same signing key as debug)
 ```
 
-> Install requirement: `minSdk 36` — **Android 16 and above only**.
+> The Gradle wrapper points at a Tencent mirror; switch it back to `services.gradle.org` if you prefer.
 
-The Gradle wrapper points at a Tencent mirror (fast in China); switch it back to
-`services.gradle.org` if you prefer.
-
-## Docs (Chinese)
+## Project documentation
 
 | Doc | Content |
 |---|---|
-| `CLAUDE.md` | Development constraints (data-safety red lines, architecture seams, trade-offs, known debt) |
-| `docs/spec.md` | Design spec: data model, encryption architecture, export format (code wins on conflicts) |
-| `docs/HANDOFF.md` | Full development log: progress, pitfalls, tuning parameters, on-device evidence |
+| `AGENTS.md` | Agent work guide: safety red lines, judgment boundaries, commands, doc navigation (cross-tool standard) |
+| `docs/ARCHITECTURE.md` | System architecture: data model, encryption, export format, the two seams (code wins on conflicts) |
+| `docs/adr/` | Architecture decision records: context → decision → consequences of key trade-offs |
+| `docs/HANDOFF.md` | Process archive: stage progress, pitfalls, settled product decisions, tunable UI parameters |
+
+> The app UI and all project documentation are written in Chinese.
+
+## Background
+
+This project was generated by Claude Code (deepseek v4.1 flash / mimo v2.6 pro) and WorkBuddy (hy4 flash).
 
 ## License
 

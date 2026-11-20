@@ -2,37 +2,51 @@
 
 [English](README.en.md) | 简体中文
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Android%2016%2B-green.svg)
+![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)
 
-**本地加密、标签化归档筛选，兼容小米14（Android 16+）**
-**100%AI生成（ClaudeCode+deepseekv4.1flash+mimov2.6pro）**
+本地加密、多维分面标签归档笔记应用。粘贴一条记录 → 打标签 → 归档；数据只在本机，全程不联网。目标设备小米 14 / Android 16+，单设备自用。
 
+> **使用前请先理解**：数据只存在这台设备上。恢复密钥（一段密文 + 你设的主密码）是打开数据库的唯一钥匙，导出的文件才是数据本身——**两者缺一不可**。创建恢复密钥后请务必离线备份，否则一旦丢失，没有人能帮你找回。
 
+## 快速开始
 
-## 特性
+**安装**：从 [GitHub Releases](https://github.com/hexgmskr/NoteONE/releases/latest) 下载正式签名 APK 安装。要求 Android 16 及以上。
 
-- **多维分面标签**：`#短视频#萌宠#延时摄影` 每个标签属于不同维度（长度 / 主题 / 拍摄手法），
-  维度与值零预置、全部自建；支持改名 / 合并 / 删除与自定义展示顺序
-- **整库加密 + 信封加密**：SQLCipher 整库加密；一把随机 DEK，两份密文——
-  Android Keystore 硬件钥匙（日常支持指纹解锁）与主密码派生密钥（PBKDF2 60 万迭代，换机 / 救急）
-- **指纹解锁**：系统 BiometricPrompt；冷启动必验证，退后台 60 秒内免重复验证；主密码退路始终在
-- **高安全模式**（可选，默认关）：录入新指纹即作废硬件钥匙副本，带完整的"作废→引导→重建"闭环
-- **导出 / 导入**：加密或明文 JSON（含 `schema_version`），灾难恢复通道
-- **不联网**：Manifest 里只有 `USE_BIOMETRIC` 一个权限；`allowBackup=false`，系统云备份碰不到数据
+**首次进入注意事项**：
 
-## 构建
+1. 打开 App，按引导创建恢复密钥——设置一个**你自己的长主密码**（至少 12 位）。
+2. 立即「导出一份备份文件」，把这段密文离线保管好。
+3. 回到「恢复密钥」页启用指纹解锁。此后日常指纹进门，主密码始终是退路。
+
+## 使用展示
+
+**记录与标签**：点右下「+」粘贴内容、打标签。标签按维度分类（如长度 / 主题 / 手法），维度与值全部自建；筛选时同维度取「或」、跨维度取「且」。标签管理页可改名、合并、删除、调整顺序。
+
+![新建记录、记录列表与标签管理](docs/images/screenshot-notes-tags.png)
+
+**安全与备份**：「恢复密钥」页管理主密码、指纹解锁与高安全模式；「导出 / 导入」页负责备份与恢复。高安全模式默认关闭，开启后录入新指纹会使钥匙失效。
+
+![恢复密钥与导出导入界面](docs/images/screenshot-security.jpg)
+
+导出可加密或明文。换机 / 误卸载：装 App → 「从备份恢复」导入恢复密钥 → 「从导出文件恢复」导入数据；内容与标签原样保留，记录 id 会重排。
+
+---
+
+## 从源码构建
 
 前置：
 
 - Android SDK：`compileSdk 37` / `minSdk 36` / `targetSdk 37`
 - JDK 17+（启动 Gradle 用；daemon 目标平台见 `gradle/gradle-daemon-jvm.properties`）
-- **签名钥匙自备**。构建刻意不支持静默退回调试签名（静默会签出"装得上、以后升级不了"的
-  包），项目根缺 `keystore.properties` 时直接报错：
+- **签名钥匙自备**。构建刻意不支持静默退回调试签名（静默签名不能升级），项目根缺 `keystore.properties` 时报错：
 
 ```bash
 keytool -genkeypair -keystore noteone.p12 -alias noteone -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-项目根建 `keystore.properties`（**不入库**；路径写正斜杠，反斜杠会被 properties 解析吃掉）：
+项目根建 `keystore.properties`（**不入库**；路径正斜杠）：
 
 ```properties
 storeFile=/绝对路径/noteone.p12
@@ -46,17 +60,20 @@ keyPassword=…
 ./gradlew :app:assembleRelease   # 构建（正式；与调试共用同一把签名钥匙）
 ```
 
-> 安装要求：`minSdk 36`——**仅 Android 16 及以上**设备可安装。
+> wrapper 的下载地址指向腾讯镜像，可自行改回 `services.gradle.org` 官方源。
 
-wrapper 的下载地址指向腾讯镜像，可自行改回 `services.gradle.org` 官方源。
-
-## 文档
+## 项目文档
 
 | 文档 | 内容 |
 |---|---|
-| `CLAUDE.md` | 开发硬约束（数据安全红线、架构接缝、技术取舍、已知债务） |
-| `docs/spec.md` | 设计规格：数据模型、加密架构、导出格式（与实现冲突时以代码为准） |
-| `docs/HANDOFF.md` | 开发过程全记录：阶段进度、已踩的坑、可调参数位置、真机实证 |
+| `AGENTS.md` | Agent 工作指引：安全红线、判断边界、命令与文档导航（跨工具通用） |
+| `docs/ARCHITECTURE.md` | 系统架构：数据模型、加密架构、导出格式、两处接缝（与代码冲突时以代码为准） |
+| `docs/HANDOFF.md` | 过程存档：阶段进度、踩过的坑、已拍板的产品决策、可调 UI 参数位置 |
+| `docs/adr/` | 架构决策记录：关键取舍的背景 → 决策 → 后果 |
+
+## 声明
+
+本项目由 Claude Code(deepseek v4.1 flash/mimo v2.6 pro), WorkBuddy(hy4 flash)生成。
 
 ## 许可
 
