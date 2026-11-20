@@ -12,7 +12,7 @@ import androidx.room.PrimaryKey
  *
  * 唯一索引建在 `(namespace, normalizedValue)` 而不是 `(namespace, value)`：
  * 用户输入「MV」和「mv」应当被识别为同一个标签，展示为最早创建时的那个大小写。
- * 归一化规则见 docs/spec.md 3.3。
+ * 归一化规则见 docs/ARCHITECTURE.md §3.3。
  */
 @Entity(
     tableName = "tag",

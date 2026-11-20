@@ -1,7 +1,7 @@
 package io.github.hexgmskr.noteone.data.tag
 
 /**
- * 标签归一化（docs/spec.md 3.3）。
+ * 标签归一化（docs/ARCHITECTURE.md §3.3）。
  *
  * 用户无感：输入「MV」和「mv」被识别为同一个标签，展示用最早创建时的大小写。
  * 这里只产出用于去重匹配的 key，**不修改展示用的原始值**。

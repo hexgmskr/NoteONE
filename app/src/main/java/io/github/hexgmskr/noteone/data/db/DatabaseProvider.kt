@@ -10,7 +10,7 @@ import net.zetetic.database.sqlcipher.driver.SQLCipherDriver
  *
  * 全库只加密一次，也只用这一把密钥。日常解锁路径（Keystore 硬件密钥）
  * 与恢复路径（主密码派生密钥）是两把不同的钥匙，锁的是同一个信封。
- * 见 docs/spec.md 第 4 节。
+ * 见 docs/ARCHITECTURE.md §4。
  */
 class DbKey(val bytes: ByteArray)
 

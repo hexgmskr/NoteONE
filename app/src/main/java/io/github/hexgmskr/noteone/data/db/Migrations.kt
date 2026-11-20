@@ -4,7 +4,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * 数据库迁移脚本（docs/spec.md 第 5 节）。
+ * 数据库迁移脚本（docs/ARCHITECTURE.md §5）。
  *
  * **每次表结构变更都必须在这里补一个 Migration，禁止使用
  * `fallbackToDestructiveMigration()`**——那个方法在结构不匹配时会直接清空数据库，
