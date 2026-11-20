@@ -98,10 +98,12 @@ ksp {
 // 现象：MigrationTest 抛 AbstractMethodError
 //   "GeneratedSerializer.typeParametersSerializers()"
 //
-// 根因：androidx.room:room-migration 2.8.5 明确依赖 kotlinx-serialization-json 1.8.1，
-// 而 Compose BOM 把 kotlinx-serialization-bom 压成 {strictly 1.7.3}，
-// 经 Gradle 跨配置一致解析传导到 androidTest，于是 json 1.8.1 对上了 core 1.7.3，
-// 而 typeParametersSerializers() 是 1.8.x 才有的方法。
+// 根因：androidx.room:room-migration 2.8.5 依赖 kotlinx-serialization-json 1.8.1，
+// 而 kotlinx-serialization-bom 被钉成 {strictly 1.7.3}。**这条约束来自
+// androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4，不是 Compose BOM**
+// （2026-10 更正：此前一直按"Compose BOM 压的"解释，会让人对着 BOM 版本号找解除条件、
+// 永远也找不到）。经 Gradle 跨配置一致解析传导到 androidTest，于是 json 1.8.1
+// 对上了 core 1.7.3，而 typeParametersSerializers() 是 1.8.x 才有的方法。
 //
 // 方向：升到 1.8.1 对齐 Room 的编译目标，而不是把 Room 压回 1.7.3。
 //
@@ -111,8 +113,11 @@ ksp {
 // 用 force 是因为普通依赖声明压不过 BOM 的 strictly 约束。
 // 用 configureEach 而非 named()：androidTest 的 configuration 由 AGP 延后创建，
 // build script 求值时 named() 找不到会直接抛异常。
-// 债务：等 Compose BOM 升到序列化 1.8.x 后，删掉这块验证是否恢复正常。
-// 见 CLAUDE.md「已知债务」。
+// 债务解除条件（与 AGENTS.md「已知债务」第 2 条一致）：先跑
+//   ./gradlew :app:dependencyInsight --configuration debugAndroidTestRuntimeClasspath \
+//       --dependency kotlinx-serialization-bom
+// 确认 lifecycle 那一路不再把 BOM 钉在 1.7.3，再删掉下面这块、跑一遍 MigrationTest 验证。
+// **别只盯 Compose BOM 版本**——它从来不是这里的约束来源。
 configurations.configureEach {
     if (name.contains("AndroidTest")) {
         resolutionStrategy.force(
