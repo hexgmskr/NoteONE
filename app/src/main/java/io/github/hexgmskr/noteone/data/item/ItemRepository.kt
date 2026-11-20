@@ -14,8 +14,11 @@ import io.github.hexgmskr.noteone.data.tag.TagRepository
  * 「有记录没标签」或「有标签没记录」的半截状态。做成原子的，不给用户
  * 留需要手动清理的孤儿行。
  *
- * 事务由调用方注入（生产环境是 `RoomDatabase.withTransaction`，测试里直通），
- * 本类因此不依赖 [io.github.hexgmskr.noteone.data.db.NoteOneDatabase]，JVM 单测能直接跑。
+ * 事务由调用方注入（生产是 `NoteOneDatabase.inTransaction`，见 `data/db/Transactions.kt`）。
+ * **别用 `RoomDatabase.withTransaction`**——那条路要 openHelper，driver 模式下直接抛，
+ * 真机上的表现是"保存失败"（48 条仪器测试全绿也没挡住，详见 Transactions.kt 的注释）。
+ * 事务走注入而非直连库，本类因此不依赖 [io.github.hexgmskr.noteone.data.db.NoteOneDatabase]，
+ * JVM 单测能直接跑。
  */
 class ItemRepository(
     private val itemDao: ItemDao,

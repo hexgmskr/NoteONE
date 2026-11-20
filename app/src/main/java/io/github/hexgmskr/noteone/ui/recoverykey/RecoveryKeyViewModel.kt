@@ -106,7 +106,8 @@ class RecoveryKeyViewModel(
      * 取待授权的加密 Cipher，界面拿去弹指纹。取不到则提示并返回 null。
      *
      * 前置：本机已解锁（会话里有 DEK）——本页只能从已解锁的界面进来，
-     * 但真到 finish 阶段还会再挡一道（见 AppContainer）。
+     * 但真到 finish 阶段还会再挡一道（见 `BiometricUnlockCoordinator.finishProvision`
+     * 里的 `sessionKey() ?: error(...)`）。
      */
     fun beginBiometricProvision(): Cipher? = try {
         biometric.beginProvision()
@@ -141,7 +142,8 @@ class RecoveryKeyViewModel(
     /** 关闭指纹解锁：吊销副本A。主密码路径不受影响。高安全模式一并退出（见下）。 */
     fun disableBiometric() {
         try {
-            // 关指纹会连带复位高安全模式偏好（它只作用于指纹钥匙，见 AppContainer.disable）
+            // 关指纹会连带复位高安全模式偏好（它只作用于指纹钥匙，见
+            // BiometricUnlockCoordinator.disable）
             // ——先问清楚当时开没开，好把这件事如实写进提示，不让它悄悄发生。
             val wasHighSecurity = biometric.isHighSecurity()
             biometric.disable()

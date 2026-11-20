@@ -15,7 +15,7 @@ interface HighSecurityModeSource {
     /**
      * 写入偏好。**返回是否成功**——这不是展示偏好，写失败的后果是
      * "偏好与落盘信封对不上、指纹解锁失灵"（可用主密码恢复，但不该悄悄发生），
-     * 所以调用方要拿返回值决定是否回滚（见 AppContainer 的模式切换）。
+     * 所以调用方要拿返回值决定是否回滚（见 `BiometricUnlockCoordinator.finishModeSwitchVerify`）。
      *
      * 用同步 `commit()` 而不是 `apply()`：这条写入紧跟在信封落盘之后，
      * 必须是"写没写进去"当场可知。

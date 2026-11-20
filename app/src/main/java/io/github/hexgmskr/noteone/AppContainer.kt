@@ -179,10 +179,6 @@ class AppContainer(context: Context) {
     /**
      * 指纹解锁的全部动作（见 [BiometricUnlockActions]）。
      * 界面只认这个接口——BiometricPrompt 本身由界面侧跑（它要真 Activity）。
-     */
-    /**
-     * 指纹解锁的全部动作（见 [BiometricUnlockActions]）。
-     * 界面只认这个接口——BiometricPrompt 本身由界面侧跑（它要真 Activity）。
      * 实现体在 [BiometricUnlockCoordinator]（2026-10-04 移出，为可测性，见那边的注释）。
      */
     val biometricUnlock: BiometricUnlockActions = BiometricUnlockCoordinator(

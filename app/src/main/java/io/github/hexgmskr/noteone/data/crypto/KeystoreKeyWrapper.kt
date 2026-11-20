@@ -47,7 +47,7 @@ class KeystoreKeyException(message: String) : Exception(message)
  *
  * 哪个别名是"当前"的？**由 [HighSecurityModeSource]（prefs）决定**，
  * 切换流程负责让它和落盘的信封保持一致（先写文件、再写偏好；偏好写失败会把
- * 旧信封写回去，见 `AppContainer` 的切换实现）。
+ * 旧信封写回去，见 `BiometricUnlockCoordinator.finishModeSwitchVerify`）。
  *
  * ## 无授权自动化测试的边界
  * 全流程（包→解）必须在真实指纹/人脸下走，仪器测试测不了；仪器测试能测的是
