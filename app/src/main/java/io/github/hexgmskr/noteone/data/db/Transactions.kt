@@ -18,6 +18,10 @@ import androidx.room.useWriterConnection
  *
  * 用 IMMEDIATE 而非 DEFERRED：写事务直接拿写锁，避免"读着读着要升级成写"
  * 时的锁竞争死结——本项目的事务都是纯写，没有用 DEFERRED 的理由。
+ *
+ * 「不能用 withTransaction」这句有断言守着：
+ * [io.github.hexgmskr.noteone.SqlCipherDatabaseProviderTest.roomWithTransactionExtensionMustFailInDriverMode]。
+ * 那条用例变红时，不是回归，而是 Room 支持了 driver 模式——届时请一并更新本注释。
  */
 suspend fun <R> NoteOneDatabase.inTransaction(block: suspend () -> R): R =
     useWriterConnection { transactor ->

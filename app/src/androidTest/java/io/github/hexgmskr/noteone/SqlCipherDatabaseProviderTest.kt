@@ -1,6 +1,7 @@
 package io.github.hexgmskr.noteone
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.hexgmskr.noteone.data.db.DbKey
@@ -185,6 +186,55 @@ class SqlCipherDatabaseProviderTest {
 
             assertEquals(
                 "事务失败后一条都不该落库",
+                0,
+                runBlocking { db.itemDao().findAll() }.size,
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    /**
+     * **Room 自带的 `withTransaction` 在 driver 模式下必须失败。**
+     *
+     * 这条不是防回归，是防**注释腐化**：2026-10-01 换加密库时，这条路径以
+     * "保存失败"的形态在真机上暴露过一次（HANDOFF §4），修法是改走 [inTransaction]。
+     * 此后 `Transactions.kt` 与 `ItemRepository` 的注释都写着"别用 withTransaction"，
+     * 而注释会过时——这条用例把那句注释变成可执行断言。
+     *
+     * **它变红通常不是回归**：说明 Room 支持了 driver 模式下的这条便捷扩展。
+     * 那时该做的是更新那两处注释、并重新评估 `build.gradle.kts` 里的序列化
+     * force（`AGENTS.md`「已知债务」第 2 条）。
+     */
+    @Test
+    fun roomWithTransactionExtensionMustFailInDriverMode() {
+        val db = provider.open(key)
+        try {
+            val result = runCatching {
+                runBlocking {
+                    db.withTransaction {
+                        // 空事务：它连 BEGIN 都到不了，先抛在取 openHelper 那一步
+                    }
+                }
+            }
+
+            val failure = result.exceptionOrNull()
+            assertTrue(
+                "driver 模式下 withTransaction 本该抛异常，实际：$result",
+                failure != null,
+            )
+            assertTrue(
+                "异常类型应为 IllegalStateException，实际：${failure?.let { it::class.java.name }}",
+                failure is IllegalStateException,
+            )
+            assertTrue(
+                "异常应指明缺 SupportSQLiteOpenHelper.Factory，实际：${failure?.message}",
+                failure?.message.orEmpty().contains("SupportSQLiteOpenHelper.Factory"),
+            )
+
+            // 失败发生在真正写之前：不该留下任何残留（这条比"抛了异常"更有价值）
+            assertEquals(
+                "withTransaction 失败前不该写入任何行",
                 0,
                 runBlocking { db.itemDao().findAll() }.size,
             )
