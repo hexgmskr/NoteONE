@@ -596,6 +596,21 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
   `STACK_SPRING`（到位弹簧的弹度——嫌弹过头调 `LowBouncy`/`NoBouncy`，嫌肉加 stiffness）
 - `ui/edit/EditScreen.kt` —— `PANEL_ANIM_MS`：新建标签区展开 与 内容框行数随动 共用
   （两处必须同速，否则首尾互相等待）
+- `ui/edit/EditScreen.kt` —— `TINT_FADE_MS`：morph 落定后图标从主色渐隐到 38% 灰的时长
+  （当前 140ms）。**动画期间刻意不褪色**——对号到位是这次动画的视觉锚点，
+  过程中变灰会削弱它；褪色留到落定之后，且可被「用户又开始输入」打断。
+- `ui/common/MorphPhase.kt` ——「对号 ⇄ 加载圈」的全部观感参数，改这几处即可：
+  - `MorphTiming`：`ENTER_MS` 240（对号缩入）/ `TURN_MS` 340（每整圈）/ `EXIT_MS` 300（收成对号）
+  - `MorphSpring`：`ARRIVE_U` 0.55（165ms 到点）/ `ZETA` 0.5（Material MediumBouncy）
+    / `TAIL_PEAK_U` 0.18 + `TAIL_PEAK_V` 2.6（尾部冲高的位置与峰值）
+  - `MorphGeometry.SCALE` 0.88（内容在画布里的占比）、`EXT_U` 0.16（P3 延长段，
+    只作可绘制区域，不计入刻度）
+  - 编辑页「添加」键用 `turns = 0`（Spin 段只补 241.9° 基础角，不转整圈），一轮 768ms；
+    改 `TURN_MS` 会同时改变这一轮的时长
+  - `CheckCurve.Snap` 是备选的「锐停」观感，当前**无生产调用方**，切观感只改一个枚举参数
+- `ui/edit/EditScreen.kt` —— morph 图标的画布必须写 `ICON_GLYPH / MorphGeometry.SCALE`
+  （= 20.45dp）。直接写 `ICON_GLYPH`（18dp）会让动画里的对号比静态那个小 12%，
+  表现为「点下去缩一下、动画结束又长回来」——2026-12-09 真机反馈过。
 - `ui/tagorder/TagOrderScreen.kt` 末尾 —— `LEVEL_SLIDE_MS`（维度层 ⇄ 值层切换）
 - `ui/tagorder/TagOrdering.kt` —— 排序比较器
 

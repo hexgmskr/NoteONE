@@ -33,6 +33,14 @@ data class EditUiState(
     val tags: List<TagDraft> = emptyList(),
     /** 全部已有标签，供面板陈列与匹配。 */
     val existingTags: List<Tag> = emptyList(),
+    /**
+     * [existingTags] 是否已从库里载入过一次。
+     *
+     * 载入是异步的，首帧这个字段还是 false、[existingTags] 是空表。编辑页要
+     * 靠标签区高度决定内容框行数——若在首帧就量，会把"标签很多"误判成
+     * "一个标签都没有"，所以判定必须等这个标志翻成 true。
+     */
+    val existingTagsLoaded: Boolean = false,
     /** 展示顺序偏好。面板陈列、建议、草稿 chip 都要走它。 */
     val ordering: TagOrdering = TagOrdering(),
     /** 新建标签的维度输入。 */
@@ -56,6 +64,16 @@ data class EditUiState(
 ) {
     /** 内容为空或纯空白时不允许保存。标签可空——记录可以先归档、后补标签。 */
     val canSave: Boolean get() = content.isNotBlank() && !isSaving
+
+    /**
+     * 维度与值都填了才允许「添加」。
+     *
+     * 只用于**图标着色**（可加=主色 / 不可加=38% 灰），不用于禁用点击：
+     * 空输入时点一下会给出具体原因（"维度名不能为空"等），比一个点不动的
+     * 灰图标更有用。和 [canSave] 的差别就在这里——保存没有话可说，只能靠禁用。
+     */
+    val canAddTag: Boolean
+        get() = namespaceInput.isNotBlank() && TagNormalizer.isValid(valueInput)
 
     /** 模糊匹配建议。已选中的不重复提示。 */
     val suggestions: List<Tag>
@@ -127,6 +145,7 @@ class EditViewModel(
             _uiState.value = _uiState.value.copy(
                 existingTags = tags,
                 ordering = tagOrderStore.load(),
+                existingTagsLoaded = true,
             )
         }
     }

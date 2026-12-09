@@ -371,10 +371,11 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 EditScreen(
                                                     viewModel = vm,
-                                                    // 保存/取消都回上一层：从详情进的回详情
-                                                    // （VM 重建自动重读新内容），从列表进的回列表
+                                                    // 保存后回上一层：从详情进的回详情
+                                                    // （VM 重建自动重读新内容），从列表进的回列表。
+                                                    // 退出不走按钮：系统返回手势直接弹栈（goBack）,
+                                                    // 页面上已经没有「取消」了（2026-12-06 用户定）。
                                                     onSaved = { popWithExit(uiScope) },
-                                                    onBack = { popWithExit(uiScope) },
                                                     modifier = Modifier.padding(innerPadding),
                                                 )
                                             }
