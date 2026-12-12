@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 简体中文
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Android%2016%2B-green.svg)
 ![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)
 
@@ -77,4 +77,12 @@ keyPassword=…
 
 ## 许可
 
-[MIT](LICENSE)
+[AGPL-3.0-or-later](LICENSE)
+
+本程序是自由软件：你可以依据自由软件基金会发布的 GNU Affero 通用公共许可证（第 3 版，或你选择的任何更高版本）的条款重新分发和/或修改它。
+
+本程序按"原样"分发，不提供任何担保，也不含适销性或特定用途适用性的默示担保。详见 GNU Affero 通用公共许可证；许可证全文见 [LICENSE](LICENSE)。
+
+v1.0.0 及更早版本以 [MIT](LICENSE-MIT) 发布；此后版本为 AGPL-3.0-or-later。对应源码即本仓库。
+
+第三方组件与许可证见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
