@@ -56,3 +56,8 @@ keystore-wrap.txt
 *.hprof
 *.log
 .idea/inspectionProfiles
+
+# ---- Agent 工作区 ----
+# 对话记录、任务缓存、逐日工作日志（含未公开的过程讨论与真实使用路径）。
+# 以前只在 .git/info/exclude 里忽略——那个文件不入库，换机器或重新 clone 就失效。
+.workbuddy/
