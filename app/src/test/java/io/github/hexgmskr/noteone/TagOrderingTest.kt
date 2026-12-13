@@ -4,6 +4,7 @@ import io.github.hexgmskr.noteone.data.entity.Tag
 import io.github.hexgmskr.noteone.data.tag.TagDraft
 import io.github.hexgmskr.noteone.ui.tagorder.TagOrdering
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /**
@@ -136,5 +137,35 @@ class TagOrderingTest {
         val ordering = TagOrdering(valueOrder = mapOf("n1" to listOf("a")))
             .withValueOrder("n2", listOf("c", "b"))
         assertEquals(mapOf("n1" to listOf("a"), "n2" to listOf("c", "b")), ordering.valueOrder)
+    }
+
+    // ---- 幽灵清理（2026-12-13）----
+
+    @Test
+    fun `retainOnly drops namespaces and values that no longer exist`() {
+        val ordering = TagOrdering(
+            namespaceOrder = listOf("已删维度", "n1"),
+            valueOrder = mapOf("已删维度" to listOf("x"), "n1" to listOf("b", "gone", "a")),
+        )
+
+        val pruned = ordering.retainOnly(
+            namespaces = setOf("n1"),
+            valuesByNamespace = mapOf("n1" to setOf("a", "b")),
+        )
+
+        assertEquals("维度删空后名字不该留下", listOf("n1"), pruned.namespaceOrder)
+        assertEquals("不存在的值要从序列里剔掉，其余顺序保留", mapOf("n1" to listOf("b", "a")), pruned.valueOrder)
+    }
+
+    @Test
+    fun `retainOnly returns the same instance when nothing is stale`() {
+        val ordering = TagOrdering(
+            namespaceOrder = listOf("n1"),
+            valueOrder = mapOf("n1" to listOf("a")),
+        )
+
+        val same = ordering.retainOnly(setOf("n1"), mapOf("n1" to setOf("a")))
+
+        assertSame("没东西可清就别写盘（每次都写会把偏好文件搅热）", ordering, same)
     }
 }

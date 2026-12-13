@@ -78,6 +78,40 @@ data class TagOrdering(
     fun withValueOrder(namespace: String, newOrder: List<String>): TagOrdering =
         copy(valueOrder = valueOrder + (namespace to newOrder))
 
+    /**
+     * 只留下**当前真实存在**的维度与值。
+     *
+     * 为什么要清理：维度没有独立表（`tag.namespace` 就是维度本身），某个维度最后一个
+     * 标签被删掉之后，"这个维度存在过"只剩顺序偏好里这一份痕迹——`namespaceOrder` 还有
+     * 它的名字、`valueOrder` 还有它那串值。界面看不见（列表从标签表派生），但它会一直
+     * 躺在 SharedPreferences 里；哪天重建同名维度，旧顺序会"复活"成意想不到的位置。
+     *
+     * 所以读到顺序后、用之前过一遍：按当前标签收敛，多余的丢掉。早先版本写坏的数据
+     * （值记成展示值而非归一化值）也会在这里被清掉，下一次就不必再靠运气。
+     *
+     * @param namespaces 当前标签表里出现过的维度
+     * @param valuesByNamespace 每个维度下现存的**归一化值**集合
+     */
+    fun retainOnly(
+        namespaces: Set<String>,
+        valuesByNamespace: Map<String, Set<String>>,
+    ): TagOrdering {
+        val keptNamespaces = namespaceOrder.filter { it in namespaces }
+        val keptValues = valueOrder
+            .filterKeys { it in namespaces }
+            .mapValues { (ns, order) ->
+                val known = valuesByNamespace[ns] ?: emptySet()
+                order.filter { it in known }
+            }
+            // 清空了的 key 直接去掉：留着会让"这维度有自定义顺序"的判断为真
+            .filterValues { it.isNotEmpty() }
+        return if (keptNamespaces == namespaceOrder && keptValues == valueOrder) {
+            this
+        } else {
+            copy(namespaceOrder = keptNamespaces, valueOrder = keptValues)
+        }
+    }
+
     /** 未自定义的排最后。 */
     private fun rankOf(rank: Int?): Int = rank ?: Int.MAX_VALUE
 }

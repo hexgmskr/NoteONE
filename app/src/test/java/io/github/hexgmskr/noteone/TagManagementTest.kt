@@ -80,6 +80,17 @@ class TagManagementTest {
     }
 
     @Test
+    fun `rename allows changing the case of an existing value`() = runTest {
+        val existing = repo.findOrCreate("格式", "mv")
+
+        val renamed = repo.rename(existing, "MV")
+
+        assertEquals("展示值要变成新的大小写", "MV", renamed.value)
+        assertEquals("只改大小写不该动去重键", "mv", renamed.normalizedValue)
+        assertEquals("库里那一行也要跟着换", "MV", tagDao.inserted.single().value)
+    }
+
+    @Test
     fun `rename rejects a name already taken in the same namespace`() = runTest {
         val a = repo.findOrCreate("主题", "萌宠")
         repo.findOrCreate("主题", "宠物")

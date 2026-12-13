@@ -117,6 +117,50 @@ class TagOrderViewModelTest {
         )
     }
 
+    // ---- 2026-12-13：顺序「调了不生效」的两个回归用例 ----
+    //
+    // 值列表里显示的是 `Tag.value`（保留原始大小写），而 `valueOrder` 的 key 按
+    // 约定是 `normalizedValue`（见 TagOrdering 的 KDoc 与 TagOrderingTest）。
+    // 早先把展示值直接塞进 valueOrder，凡 value ≠ normalizedValue 的标签
+    // （MV / OLED / Vlog 这类）下次读顺序时 rank 查不到，位置就丢。
+
+    @Test
+    fun `value order is stored under normalized keys, not display values`() {
+        seedTag(1, "格式", "abc")
+        seedTag(2, "格式", "MV")
+        val vm = viewModel()
+        vm.editValuesOf("格式")
+        assertEquals("默认按归一化值排：abc 在 mv 前", listOf("abc", "MV"), vm.uiState.value.values)
+
+        vm.moveValueUp(1)
+
+        assertEquals(
+            "valueOrder 的 key 必须与库里的 normalizedValue 对齐，否则下次读不回来",
+            listOf("mv", "abc"),
+            orderSource.ordering.valueOrder["格式"],
+        )
+    }
+
+    @Test
+    fun `reordered values stay in place when the screen is reopened`() {
+        seedTag(1, "格式", "abc")
+        seedTag(2, "格式", "MV")
+        val first = viewModel()
+        first.editValuesOf("格式")
+        first.moveValueUp(1)
+        first.doneEditingValues()
+
+        // 模拟退出再进：新 VM 从同一份顺序偏好重建视图
+        val second = viewModel()
+        second.editValuesOf("格式")
+
+        assertEquals(
+            "重开这一层必须还是用户调过的顺序（旧写法会退回 abc 在前）",
+            listOf("MV", "abc"),
+            second.uiState.value.values,
+        )
+    }
+
     @Test
     fun `reorder survives a rename that reloads the view`() {
         // 旧写法里 reload() 会用库里的顺序重建视图，把还没落库的重排冲掉
@@ -312,6 +356,69 @@ class TagOrderViewModelTest {
         vm.deleteTag(vm.findTag("主题", "萌宠")!!)
 
         assertNull("维度空了就该退回维度层，不能停在空列表上", vm.uiState.value.editingValues)
+    }
+
+    // ---- 幽灵维度清理（2026-12-13）----
+
+    @Test
+    fun `deleting the last tag of a namespace clears its ordering traces`() {
+        seedTag(1, "主题", "萌宠")
+        seedTag(2, "手法", "延时摄影")
+        orderSource.ordering = TagOrdering(
+            namespaceOrder = listOf("手法", "主题"),
+            valueOrder = mapOf("主题" to listOf("萌宠")),
+        )
+        val vm = viewModel()
+
+        vm.deleteTag(vm.findTag("主题", "萌宠")!!)
+
+        assertEquals(
+            "维度已经空了，名字不能再留在偏好里",
+            listOf("手法"),
+            orderSource.ordering.namespaceOrder,
+        )
+        assertTrue("它的值序列也要一起清掉", orderSource.ordering.valueOrder.isEmpty())
+    }
+
+    @Test
+    fun `opening the screen heals ghost entries left by an older version`() {
+        seedTag(1, "主题", "萌宠")
+        // 模拟旧版留下的坏数据：已删维度的名字、以及把展示值当 key 写的序列
+        orderSource.ordering = TagOrdering(
+            namespaceOrder = listOf("已删维度", "主题"),
+            valueOrder = mapOf("已删维度" to listOf("旧值"), "主题" to listOf("萌宠", "幽灵")),
+        )
+
+        val vm = viewModel()
+
+        assertEquals("幽灵维度要清掉", listOf("主题"), orderSource.ordering.namespaceOrder)
+        assertEquals(
+            "不存在的值不能留在序列里",
+            listOf("萌宠"),
+            orderSource.ordering.valueOrder["主题"],
+        )
+        assertEquals("界面上只该剩真实维度", listOf("主题"), vm.uiState.value.namespaces)
+    }
+
+    @Test
+    fun `deleteNamespace removes every tag in it and its ordering traces`() {
+        seedTag(1, "主题", "萌宠")
+        seedTag(2, "主题", "宠物")
+        seedTag(3, "手法", "延时摄影")
+        orderSource.ordering = TagOrdering(
+            namespaceOrder = listOf("主题", "手法"),
+            valueOrder = mapOf("主题" to listOf("宠物", "萌宠")),
+        )
+        val vm = viewModel()
+
+        vm.deleteNamespace("主题")
+
+        assertTrue("该维度的标签要全删", tagDao.inserted.none { it.namespace == "主题" })
+        assertTrue("别的维度不受影响", tagDao.inserted.any { it.namespace == "手法" })
+        assertEquals("偏好里维度名要清掉", listOf("手法"), orderSource.ordering.namespaceOrder)
+        assertTrue("值序列也要清掉", orderSource.ordering.valueOrder.isEmpty())
+        assertEquals("界面上只剩另一个维度", listOf("手法"), vm.uiState.value.namespaces)
+        assertNotNull("要有结果提示", vm.uiState.value.notice)
     }
 
     @Test

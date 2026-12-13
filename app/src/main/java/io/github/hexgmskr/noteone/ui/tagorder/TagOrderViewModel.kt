@@ -72,7 +72,7 @@ class TagOrderViewModel(
     init {
         viewModelScope.launch {
             allTags = tagDao.findAll()
-            val ordering = store.load()
+            val ordering = loadPruned()
             entryOrdering = ordering
             val namespaces = ordering.sortNamespaces(allTags.map { it.namespace }.distinct())
             _uiState.value = TagOrderUiState(namespaces = namespaces)
@@ -137,8 +137,10 @@ class TagOrderViewModel(
      * "离开值层"时落库，于是"调完维度顺序侧滑返回"会静默丢改动，
      * 而"重排中途改名/合并"会被 reload 冲掉——两条路都是同一处割裂。
      * 现在两级一致：改动即时生效，不存在"还没保存"的中间态。
+     *
+     * 长按拖动也走这里：拖到哪就 [moveNamespace] 到哪，松手前已经存好。
      */
-    private fun moveNamespace(from: Int, to: Int) {
+    fun moveNamespace(from: Int, to: Int) {
         val list = _uiState.value.namespaces
         if (from !in list.indices || to !in list.indices) return
         _uiState.value = _uiState.value.copy(namespaces = list.swap(from, to))
@@ -146,7 +148,7 @@ class TagOrderViewModel(
     }
 
     /** 维度内：挪一格并立刻落库（理由同 [moveNamespace]）。 */
-    private fun moveValue(from: Int, to: Int) {
+    fun moveValue(from: Int, to: Int) {
         val list = _uiState.value.values
         if (from !in list.indices || to !in list.indices) return
         _uiState.value = _uiState.value.copy(values = list.swap(from, to))
@@ -167,8 +169,38 @@ class TagOrderViewModel(
     private fun currentOrdering(): TagOrdering {
         val state = _uiState.value
         var ordering = store.load().withNamespaceOrder(state.namespaces)
-        state.editingValues?.let { ordering = ordering.withValueOrder(it, state.values) }
+        state.editingValues?.let { namespace ->
+            // **key 必须是归一化值**：库里的去重口径、`TagOrdering.comparator` 的查表
+            // 口径都是 `normalizedValue`，而界面列表拿的是 `Tag.value`（保留原始大小写）。
+            // 早先直接把展示值写进 valueOrder，MV / OLED 这类下次读就查不到 → 顺序丢。
+            ordering = ordering.withValueOrder(namespace, normalizedKeysOf(namespace, state.values))
+        }
         return ordering
+    }
+
+    /** 展示值序列 → 归一化值序列（[TagOrdering.valueOrder] 的 key 口径）。 */
+    private fun normalizedKeysOf(namespace: String, displayValues: List<String>): List<String> {
+        val byValue = allTags.asSequence()
+            .filter { it.namespace == namespace }
+            .associate { it.value to it.normalizedValue }
+        return displayValues.mapNotNull { byValue[it] }
+    }
+
+    /**
+     * 读顺序偏好并按当前标签收敛一次，顺手把收敛结果写回。
+     *
+     * 收敛掉的是**幽灵**：某个维度被删空之后，`namespaceOrder` / `valueOrder` 里还留着
+     * 它的名字与值（见 [TagOrdering.retainOnly]）。早先版本写坏的数据也在这里一并清掉。
+     */
+    private fun loadPruned(): TagOrdering {
+        val stored = store.load()
+        val pruned = stored.retainOnly(
+            namespaces = allTags.map { it.namespace }.toSet(),
+            valuesByNamespace = allTags.groupBy({ it.namespace }, { it.normalizedValue })
+                .mapValues { (_, values) -> values.toSet() },
+        )
+        if (pruned != stored) store.save(pruned)
+        return pruned
     }
 
     // ---- 改名 / 合并（标签管理，2026-10-03）----
@@ -265,7 +297,7 @@ class TagOrderViewModel(
         }
     }
 
-    // ---- 删除单个标签（值列表里把行滑开露出的那个按钮）----
+    // ---- 删除（值层滑删单个标签 / 维度层滑删整个维度）----
 
     /**
      * 删除一个标签（确认框过了才调）。
@@ -290,6 +322,42 @@ class TagOrderViewModel(
     }
 
     /**
+     * 删掉一整个维度：它下面的标签全删（记录保留，只是不再挂这些标签），
+     * 顺序偏好里该维度的名字与值序列一并清掉。
+     *
+     * **维度没有独立实体**（`tag.namespace` 就是维度本身），所以"删维度"必然是
+     * "删光它的标签"——不存在只删维度壳子、留下游离标签的中间态（spec 3.2 禁止）。
+     * 顺序偏好那部分必须一起删：否则偏好里留下幽灵维度，重建同名维度时旧顺序会复活。
+     */
+    fun deleteNamespace(namespace: String) {
+        val ids = allTags.filter { it.namespace == namespace }.map { it.id }
+        viewModelScope.launch {
+            try {
+                val removed = repo.deleteByIds(ids)
+                dropNamespaceFromOrdering(namespace)
+                _uiState.value = _uiState.value.copy(
+                    error = null,
+                    notice = "已删除维度「$namespace」及其中 $removed 个标签（记录本身保留）",
+                )
+                reload()
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message ?: "删除维度失败")
+            }
+        }
+    }
+
+    /** 顺序偏好里抹掉一个维度（名字 + 值序列）。 */
+    private fun dropNamespaceFromOrdering(namespace: String) {
+        val ordering = store.load()
+        store.save(
+            ordering.copy(
+                namespaceOrder = ordering.namespaceOrder - namespace,
+                valueOrder = ordering.valueOrder - namespace,
+            ),
+        )
+    }
+
+    /**
      * 顺序偏好里某个维度的值序列做一次变换。
      *
      * 三个迁移（删除/合并去掉条目、改名换条目）此前各写一份"取→判→存"的骨架，
@@ -309,10 +377,10 @@ class TagOrderViewModel(
         store.save(ordering.copy(valueOrder = ordering.valueOrder + (namespace to transform(values))))
     }
 
-    /** 重新读标签表，并刷新当前可见的列表（改名/合并后调用）。 */
+    /** 重新读标签表，并刷新当前可见的列表（改名/合并/删除后调用）。 */
     private suspend fun reload() {
         allTags = tagDao.findAll()
-        val ordering = store.load()
+        val ordering = loadPruned()
         val state = _uiState.value
         val namespaces = ordering.sortNamespaces(allTags.map { it.namespace }.distinct())
         // 正在调值的维度若被合并/改名弄没了，退回维度层（不能停在空列表上）

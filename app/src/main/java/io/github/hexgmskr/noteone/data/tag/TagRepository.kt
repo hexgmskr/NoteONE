@@ -72,9 +72,13 @@ class TagRepository(
      * 唯一索引，硬改会撞库；而且"改名"与"合并"是两件事——撞名时让调用方明确选择
      * 合并到对方，避免一次改名顺手吞掉另一个标签的记录。
      *
+     * **只改大小写是允许的**（2026-12-13 补）：归一化值不变就不动去重键，也不会
+     * 撞唯一索引——「mv」改成「MV」是在修正展示，不是改名冲突。早先按归一化值
+     * 判"名字没变"，用户没法把输入时的小写纠正回来。
+     *
      * @param newValue 调用方整理过的展示值（本方法会 trim）
      * @throws IllegalArgumentException 新值为空
-     * @throws IllegalStateException 名字没变 / 同维度已有同名标签
+     * @throws IllegalStateException 展示值完全没变 / 同维度已有同名（归一化后）标签
      */
     suspend fun rename(tag: Tag, newValue: String): Tag {
         val ns = normalizeNamespace(tag.namespace)
@@ -82,11 +86,14 @@ class TagRepository(
         val normalized = TagNormalizer.normalize(trimmed)
         require(normalized.isNotEmpty()) { "标签值不能为空" }
 
-        if (normalized == tag.normalizedValue) {
+        if (trimmed == tag.value) {
             throw IllegalStateException("名字没变")
         }
-        tagDao.findByNormalized(ns, normalized)?.let { clash ->
-            throw IllegalStateException("同维度已有「${clash.value}」——改用「合并到它」")
+        // 归一化值变了才可能撞上别的标签；只改大小写时这条必须跳过
+        if (normalized != tag.normalizedValue) {
+            tagDao.findByNormalized(ns, normalized)?.let { clash ->
+                throw IllegalStateException("同维度已有「${clash.value}」——改用「合并到它」")
+            }
         }
 
         val renamed = tag.copy(value = trimmed, normalizedValue = normalized)
