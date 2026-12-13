@@ -736,7 +736,6 @@ private fun ScreenContent(
             TagOrderScreen(
                 viewModel = vm,
                 // 顺序改了，goBack 落回列表时统一刷新（重读 ordering）
-                onBack = onBack,
                 modifier = Modifier.padding(contentPadding),
             )
         }

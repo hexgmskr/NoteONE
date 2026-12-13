@@ -61,41 +61,13 @@ class TagOrderViewModel(
     /** 全部标签。载入一次，之后的排序都在内存里做。 */
     private var allTags: List<Tag> = emptyList()
 
-    /**
-     * 进来时的顺序快照。「取消」= 恢复它。
-     *
-     * 本页的语义是**边改边存**（见 [moveNamespace] / [moveValue]），所以
-     * 「取消」不再是"不保存就走"（那样跟完成没区别），而是唯一的撤销手段。
-     */
-    private var entryOrdering: TagOrdering? = null
-
     init {
         viewModelScope.launch {
             allTags = tagDao.findAll()
             val ordering = loadPruned()
-            entryOrdering = ordering
             val namespaces = ordering.sortNamespaces(allTags.map { it.namespace }.distinct())
             _uiState.value = TagOrderUiState(namespaces = namespaces)
         }
-    }
-
-    /**
-     * 取消：把顺序恢复成进来时的样子，同步落库。
-     *
-     * 刻意做成同步的——调用方点完「取消」马上就离开这个页面，ViewModel 会被
-     * 销毁，起协程写库有写不完的风险。这里只碰内存里的 [allTags] 和顺序偏好，
-     * 不需要查库，同步就够。
-     */
-    fun revert() {
-        val snapshot = entryOrdering ?: return
-        store.save(snapshot)
-        val state = _uiState.value
-        _uiState.value = state.copy(
-            namespaces = snapshot.sortNamespaces(allTags.map { it.namespace }.distinct()),
-            values = state.editingValues?.let { allTags.displayValuesIn(it, snapshot) }
-                ?: emptyList(),
-            error = null,
-        )
     }
 
     /** 进入某维度，调它的值顺序。 */
@@ -118,27 +90,14 @@ class TagOrderViewModel(
         _uiState.value = _uiState.value.copy(editingValues = null)
     }
 
-    /** 维度间：把 [index] 处的维度上移一格。越界不动。 */
-    fun moveNamespaceUp(index: Int) = moveNamespace(index, index - 1)
-
-    /** 维度间：把 [index] 处的维度下移一格。越界不动。 */
-    fun moveNamespaceDown(index: Int) = moveNamespace(index, index + 1)
-
-    /** 维度内：把 [index] 处的值上移一格。 */
-    fun moveValueUp(index: Int) = moveValue(index, index - 1)
-
-    /** 维度内：把 [index] 处的值下移一格。 */
-    fun moveValueDown(index: Int) = moveValue(index, index + 1)
-
     /**
-     * 维度间：挪一格并**立刻落库**。
+     * 维度间：把 [from] 处的维度挪到 [to]（长按拖动落点就是它）。
      *
      * 边改边存是刻意的（2026-10-03 用户反馈后统一）：早先只在「完成」和
      * "离开值层"时落库，于是"调完维度顺序侧滑返回"会静默丢改动，
      * 而"重排中途改名/合并"会被 reload 冲掉——两条路都是同一处割裂。
-     * 现在两级一致：改动即时生效，不存在"还没保存"的中间态。
-     *
-     * 长按拖动也走这里：拖到哪就 [moveNamespace] 到哪，松手前已经存好。
+     * 现在两级一致：改动即时生效，不存在"还没保存"的中间态，所以页面上
+     * 没有「取消 / 完成」——离开就是保存。
      */
     fun moveNamespace(from: Int, to: Int) {
         val list = _uiState.value.namespaces
@@ -156,13 +115,12 @@ class TagOrderViewModel(
     }
 
     /**
-     * 落库。把当前可见的顺序整体写回——未自定义的项就此转正，
-     * 之后位置固定，新标签仍进未定义区。
+     * 落库：把当前可见的顺序整体写回——未自定义的项就此转正，之后位置固定，
+     * 新标签仍进未定义区。
      *
-     * 现在每次移动都已经写过一遍，这个入口只剩两处用途：界面上的「完成」
-     * （保险，无操作）和离开值层时收尾。
+     * 每次移动都写过一遍，这个入口现在只负责"离开值层"时收尾（把值层这份
+     * 顺序正式定下来）。
      */
-    /** 把当前生效的顺序落盘（边改边存的写入口）。 */
     fun persist() = store.save(currentOrdering())
 
     /** 当前生效的顺序偏好 = 磁盘上的偏好 + 界面上的维度顺序（在值层时再叠上值顺序）。 */
@@ -208,6 +166,14 @@ class TagOrderViewModel(
     /** 按展示值找标签——值列表只存展示值，改名/合并需要拿到 Tag（要 id）。 */
     fun findTag(namespace: String, value: String): Tag? =
         allTags.find { it.namespace == namespace && it.value == value }
+
+    /**
+     * 某维度下现有几个标签。
+     *
+     * 删除整个维度的确认框要报数量——"删掉维度"实际是把这些标签从所有记录上
+     * 移除，不报数字没法让用户判断这次点击的后果。读的是内存里那份 `allTags`。
+     */
+    fun tagCountIn(namespace: String): Int = allTags.count { it.namespace == namespace }
 
     /** 打开某个标签的改名/合并对话框。 */
     fun startManaging(tag: Tag) {

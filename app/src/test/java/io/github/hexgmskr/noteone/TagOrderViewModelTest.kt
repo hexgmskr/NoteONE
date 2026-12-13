@@ -91,7 +91,7 @@ class TagOrderViewModelTest {
         val before = vm.uiState.value.namespaces
         assertEquals("默认按 Unicode 排：主题 在 手法 前", listOf("主题", "手法"), before)
 
-        vm.moveNamespaceUp(1)
+        vm.moveNamespace(1, 0)
 
         assertEquals(
             "移动后应立刻写进顺序偏好，不等完成",
@@ -108,7 +108,7 @@ class TagOrderViewModelTest {
         vm.editValuesOf("主题")
 
         assertEquals("默认按 Unicode：宠物 在 萌宠 前", listOf("宠物", "萌宠"), vm.uiState.value.values)
-        vm.moveValueUp(1)
+        vm.moveValue(1, 0)
 
         assertEquals(
             "值这一层同样随改随存",
@@ -132,7 +132,7 @@ class TagOrderViewModelTest {
         vm.editValuesOf("格式")
         assertEquals("默认按归一化值排：abc 在 mv 前", listOf("abc", "MV"), vm.uiState.value.values)
 
-        vm.moveValueUp(1)
+        vm.moveValue(1, 0)
 
         assertEquals(
             "valueOrder 的 key 必须与库里的 normalizedValue 对齐，否则下次读不回来",
@@ -147,7 +147,7 @@ class TagOrderViewModelTest {
         seedTag(2, "格式", "MV")
         val first = viewModel()
         first.editValuesOf("格式")
-        first.moveValueUp(1)
+        first.moveValue(1, 0)
         first.doneEditingValues()
 
         // 模拟退出再进：新 VM 从同一份顺序偏好重建视图
@@ -168,7 +168,7 @@ class TagOrderViewModelTest {
         seedTag(2, "主题", "宠物")
         seedTag(3, "手法", "延时摄影")
         val vm = viewModel()
-        vm.moveNamespaceUp(1)   // 手法 提到最前
+        vm.moveNamespace(1, 0)   // 手法 提到最前
 
         vm.startManaging(vm.findTag("主题", "萌宠")!!)
         vm.onRenameInputChange("毛球")
@@ -183,61 +183,6 @@ class TagOrderViewModelTest {
             "改名只动它自己那条，别的不受影响",
             listOf("手法", "主题"),
             vm.uiState.value.namespaces,
-        )
-    }
-
-    @Test
-    fun `cancel restores the ordering from when the screen was opened`() {
-        seedTag(1, "主题", "萌宠")
-        seedTag(2, "主题", "宠物")
-        seedTag(3, "手法", "延时摄影")
-        orderSource.ordering = TagOrdering(namespaceOrder = listOf("手法", "主题"))
-        val vm = viewModel()
-        vm.moveNamespaceUp(1)                     // 把 主题 提到最前
-        vm.editValuesOf("主题")
-        vm.moveValueUp(1)
-        assertEquals(listOf("主题", "手法"), vm.uiState.value.namespaces)
-
-        vm.revert()
-
-        assertEquals(
-            "取消 = 回到进来时的维度顺序",
-            listOf("手法", "主题"),
-            orderSource.ordering.namespaceOrder,
-        )
-        assertTrue(
-            "值顺序也一并回退（进来时没自定义过值顺序，回退后也不该有）",
-            orderSource.ordering.valueOrder["主题"].isNullOrEmpty(),
-        )
-        assertEquals(
-            "界面上的维度顺序跟着回退，不能停在改过的样子",
-            listOf("手法", "主题"),
-            vm.uiState.value.namespaces,
-        )
-    }
-
-    @Test
-    fun `cancel from inside a value level also rolls back that level`() {
-        seedTag(1, "主题", "萌宠")
-        seedTag(2, "主题", "宠物")
-        orderSource.ordering = TagOrdering(valueOrder = mapOf("主题" to listOf("宠物", "萌宠")))
-        val vm = viewModel()
-        vm.editValuesOf("主题")
-
-        vm.moveValueDown(0)                        // 把 宠物 挪到后面
-        assertEquals(listOf("萌宠", "宠物"), orderSource.ordering.valueOrder["主题"])
-
-        vm.revert()
-
-        assertEquals(
-            "取消要回退到进来时的值顺序",
-            listOf("宠物", "萌宠"),
-            orderSource.ordering.valueOrder["主题"],
-        )
-        assertEquals(
-            "当前层的可见顺序也要回退",
-            listOf("宠物", "萌宠"),
-            vm.uiState.value.values,
         )
     }
 
