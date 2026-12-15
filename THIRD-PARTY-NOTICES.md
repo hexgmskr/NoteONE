@@ -14,6 +14,7 @@
 | AndroidX Compose（BOM 2026.02.01：`ui`、`ui-graphics`、`material3`、`runtime`） | 2026.02.01 | Apache License 2.0 |
 | AndroidX Room（`room-runtime`、`room-ktx`） | 2.8.5 | Apache License 2.0 |
 | AndroidX SQLite（`androidx.sqlite:sqlite`） | 2.7.1 | Apache License 2.0 |
+| **Reorderable**（`sh.calvin.reorderable:reorderable`，标签顺序页的拖动重排） | 3.1.0 | Apache License 2.0 |
 | **SQLCipher for Android**（`net.zetetic:sqlcipher-android`，含 native 库） | 4.19.1 | **BSD 3-Clause**（全文见下） |
 | Kotlin 标准库、`kotlinx-coroutines`（传递依赖，随 Kotlin 与 Lifecycle 引入） | 未显式声明 | Apache License 2.0 |
 

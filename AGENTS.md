@@ -48,6 +48,8 @@ NoteONE 是本地加密、多维分面标签归档的笔记 App：粘贴记录 �
 
 少依赖是纪律（已两次踩版本冲突），迁移触发条件是语义需求（深链、返回栈语义），不是屏幕数。当前取舍与理由见 `docs/ARCHITECTURE.md` §2 和 `docs/adr/0004-少依赖纪律.md`。
 
+**纪律的边界**：**逻辑**可以自研——写错了有单测和编译期兜住；**帧级时序**不要自研——JVM 测不到、连拍抓不住，只能让使用者拿眼睛试。标签顺序页的拖动重排按这条引入 `sh.calvin.reorderable`，见 ADR 0004 追补。
+
 ## 已知债务（带解除条件，勿长期赖着开关）
 
 1. **KSP 与 AGP 9 内置 Kotlin 冲突**：`gradle.properties` 的 `android.disallowKotlinSourceSets=false` 是官方兼容开关。解除：等 KSP 出适配 AGP 9 的 2.2.x 补丁，先删这行验证是否恢复。

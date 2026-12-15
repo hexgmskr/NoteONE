@@ -140,6 +140,9 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
 
+    // 标签顺序页的长按拖动重排（成熟实现，见 THIRD-PARTY-NOTICES）
+    implementation(libs.reorderable)
+
     // 本地加密数据库：Room + SQLCipher
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

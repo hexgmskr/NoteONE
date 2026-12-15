@@ -91,7 +91,12 @@ class TagOrderViewModel(
     }
 
     /**
-     * 维度间：把 [from] 处的维度挪到 [to]（长按拖动落点就是它）。
+     * 维度间：把 [from] 处的维度挪到 [to]。
+     *
+     * **语义是"取出插入"，不是"交换"**：长按拖动每跨过半格就调一次，虽然那时
+     * from/to 总是相邻（两种做法等价），但无障碍的「上移 / 下移」、以及将来任何
+     * 跨多格的调用都依赖这个语义——真机上把第 1 个维度拖到第 5 位、中间四个
+     * 一动不动就是这个错（2026-12-13 反馈）。
      *
      * 边改边存是刻意的（2026-10-03 用户反馈后统一）：早先只在「完成」和
      * "离开值层"时落库，于是"调完维度顺序侧滑返回"会静默丢改动，
@@ -102,15 +107,17 @@ class TagOrderViewModel(
     fun moveNamespace(from: Int, to: Int) {
         val list = _uiState.value.namespaces
         if (from !in list.indices || to !in list.indices) return
-        _uiState.value = _uiState.value.copy(namespaces = list.swap(from, to))
+        if (from == to) return
+        _uiState.value = _uiState.value.copy(namespaces = list.moved(from, to))
         persist()
     }
 
-    /** 维度内：挪一格并立刻落库（理由同 [moveNamespace]）。 */
+    /** 维度内：挪到 [to] 并立刻落库（理由同 [moveNamespace]）。 */
     fun moveValue(from: Int, to: Int) {
         val list = _uiState.value.values
         if (from !in list.indices || to !in list.indices) return
-        _uiState.value = _uiState.value.copy(values = list.swap(from, to))
+        if (from == to) return
+        _uiState.value = _uiState.value.copy(values = list.moved(from, to))
         persist()
     }
 
@@ -372,11 +379,17 @@ class TagOrderViewModel(
     private fun migrateOrderingOnMerge(from: Tag) =
         updateValueOrder(from.namespace, from.normalizedValue) { it - from.normalizedValue }
 
-    private fun <T> List<T>.swap(a: Int, b: Int): List<T> {
+    /**
+     * 把 [a] 处的元素移到 [b] 处，中间的项顺次让位。
+     *
+     * **不是交换**。拖拽的落点语义是"插到这儿"，交换只会让两端互换、中间那段
+     * 纹丝不动——用户看到的是"我没拖那几行，它们自己跳了"（2026-12-13 真机反馈：
+     * 把第 1 个维度拖到第 5 位，中间四个维度一个没动，第 5 个反倒占了他的原位）。
+     * 早先只有"上移一格 / 下移一格"，相邻时两者等价，所以这个错一直没露出来。
+     */
+    private fun <T> List<T>.moved(a: Int, b: Int): List<T> {
         val result = toMutableList()
-        val tmp = result[a]
-        result[a] = result[b]
-        result[b] = tmp
+        result.add(b, result.removeAt(a))
         return result
     }
 }

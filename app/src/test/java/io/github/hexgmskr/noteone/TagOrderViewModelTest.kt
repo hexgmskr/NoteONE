@@ -117,6 +117,65 @@ class TagOrderViewModelTest {
         )
     }
 
+    // ---- 2026-12-13 晚：拖拽跨多行时的位移语义 ----
+
+    @Test
+    fun `dragging a namespace across several rows shifts the ones in between`() {
+        // 真机反馈：把第 1 个维度拖到第 5 位，中间四个维度一个没动，
+        // 第 5 个反倒占了他的原位。原因是这里做的是「交换」而不是「移动」。
+        seedTag(1, "a", "x")
+        seedTag(2, "b", "x")
+        seedTag(3, "c", "x")
+        seedTag(4, "d", "x")
+        val vm = viewModel()
+        assertEquals(listOf("a", "b", "c", "d"), vm.uiState.value.namespaces)
+
+        vm.moveNamespace(0, 3)
+
+        assertEquals(
+            "被拖的项插到最后，中间三项各前进一格（不是首尾互换）",
+            listOf("b", "c", "d", "a"),
+            vm.uiState.value.namespaces,
+        )
+        assertEquals(
+            "落库的也必须是移动后的序列",
+            listOf("b", "c", "d", "a"),
+            orderSource.ordering.namespaceOrder,
+        )
+    }
+
+    @Test
+    fun `dragging a value upward across several rows shifts the ones in between`() {
+        seedTag(1, "n", "a")
+        seedTag(2, "n", "b")
+        seedTag(3, "n", "c")
+        seedTag(4, "n", "d")
+        val vm = viewModel()
+        vm.editValuesOf("n")
+        assertEquals(listOf("a", "b", "c", "d"), vm.uiState.value.values)
+
+        vm.moveValue(3, 1)
+
+        assertEquals(
+            "往上拖同理：插到目标位，中间两项各退一格",
+            listOf("a", "d", "b", "c"),
+            vm.uiState.value.values,
+        )
+        assertEquals(listOf("a", "d", "b", "c"), orderSource.ordering.valueOrder["n"])
+    }
+
+    @Test
+    fun `moving an item onto itself changes nothing`() {
+        seedTag(1, "a", "x")
+        seedTag(2, "b", "x")
+        val vm = viewModel()
+        val before = vm.uiState.value.namespaces
+
+        vm.moveNamespace(1, 1)
+
+        assertEquals(before, vm.uiState.value.namespaces)
+    }
+
     // ---- 2026-12-13：顺序「调了不生效」的两个回归用例 ----
     //
     // 值列表里显示的是 `Tag.value`（保留原始大小写），而 `valueOrder` 的 key 按

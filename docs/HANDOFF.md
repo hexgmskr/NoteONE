@@ -360,6 +360,53 @@ GitHub `hexgmskr/NoteONE` 公开、tag `v1.0.0` + Release 挂正式签名 APK。
 不可变、无法主动清零；把全链改成可变数组也挡不住 Compose 文本层与系统 IME 的
 `String` 化——收益极小而波及面大，**记录不动**。威胁模型上可接受：整库加密防的是
 设备丢失/文件被拷贝（不 root、无恶意进程是本机既定前提）。
+
+### 自研拖动重排：七轮仍在闪，最后换库（2026-12-11 → 12-14）
+
+- **现象**（按出现顺序）：中间几行自己跳 → 拖到边缘自动滚动时抽动 → 顶端两行无限
+  互相交换 → 落位后闪一下 → 快拖松手先回原位再跳到落点。
+- **为什么反复**：这个功能的正确性同时依赖四件在 Compose 里**没有显式同步手段**的事——
+  ① 数据到达时机（`StateFlow → collectAsState → 重组` 跨一次调度，**帧数不定**）；
+  ② `LazyList` 每次测量都跑 `updateScrollPositionIfTheFirstItemWasMoved`，数据顺序一变
+  就可能自己挪一格；③ `animateItem` 的起点是**上一次布局位置**，不是当前视觉位置；
+  ④ 手势绑在 item 上会被 `LazyColumn` 回收，`pointerInput` 随之销毁。
+  症状是这四者的叠加投影，所以每修一处，另一处的表现就冒出来。
+- **结构性问题**：为了避开 ②，最后一版选择"拖动期不改数据"，于是必须同时维护
+  「视觉坐标」（浮层 + `graphicsLayer` 平移）与「布局坐标」两套值，**提交时那次交接**
+  就是所有闪动的来源——Compose 没有能可靠对齐这两套值的原语。
+- **修法**：换 `sh.calvin.reorderable:3.1.0`（Apache-2.0）。它只有一套坐标：拖动中实时
+  改数据，`onMove` 是 suspend 的，内部用互斥 + `layoutInfoFlow.take(2)` 等布局落定。
+- **换库之后又踩一个新坑**：库的 `onDragStart` 会立刻把 `isDragging` 翻成 true，而我
+  在这两处按它**条件性地增减 modifier**——`SwipeToRevealDelete` 删掉 `anchoredDraggable`、
+  `OrderRow` 增减 `semantics` / `clickable`。Compose 的 Modifier 是一条节点链，element
+  增减会重建链上的节点，挂在这条链上的拖动句柄随之失效：**长按有触觉，但拖不动**
+  （2026-12-14 真机反馈）。
+  **规则：拖动状态只能改属性（`enabled`、`elevation`），不能改结构（增删 modifier、
+  用 `if` 分支包 composable）。** 修法是把两处都改成恒定结构 + `enabled` 开关。
+- **自动化验收在这台机器上走不通**（2026-12-14 实测）：写过 `createComposeRule` 的
+  拖动用例，`Espresso.onIdle` 在 Android 17 上抛
+  `NoSuchMethodException: android.hardware.input.InputManager.getInstance`（该方法已被移除）；
+  升 Espresso 3.5.1 → 3.7.0 后 `connectedDebugAndroidTest` 与 `am instrument` 均挂起
+  （构建本身 10 秒完成，卡在运行阶段）。**结论：这个交互在当前环境只能靠真机验**，
+  别再往 Compose 仪器测试上投入。
+- **换库后的第二个坑：被拖项落到首行会被顶出视口**（2026-12-15 修）。长按往上拖到顶时
+  视口停在 `first=0`，库在改数据**前**调 `requestScrollToItem` 钉住视口，但那个钉子只对
+  「下一次测量」有效（清空 `lastKnownFirstItemKey`）——它当场请求的那次测量跑在数据到达
+  组合**之前**，用的还是旧列表，测完 key 又被写回旧首项，钉子作废。随后
+  `LazyListScrollPosition.updateScrollPositionIfTheFirstItemWasMoved` 按 key 重锚：旧首项
+  还在、只是被挤到下标 1，视口下移一行，被拖到 0 的项整行滚出窗口；它一离开组合窗口，
+  拖动句柄的 `DisposableEffect.onDispose` 就调 `onDragStopped()`——真机表现是**手指没抬、
+  条目自己松手、跳到第一个、页面错位**。修法：在「数据已经变了的那次组合」里用
+  `SideEffect` 再钉一次 `requestScrollToItem(0, 0)`（组合先于测量，钉子对紧接着的那次测量
+  生效）；必须是 `SideEffect` 而不是 `LaunchedEffect`，后者异步、轮到它时这一帧已经测完；
+  offset 写 0 不读当前值（顶部唯一稳定的位置就是 `(0, 0)`，读到的非零值只是动画滚动的
+  中间态）。只处理首行落点——其余落点 `to > first`（自动滚动时视口总比被拖项快一格），
+  旧首项不动，本来就不会重锚。
+- **教训**：① "照主流库的算法自己写" ≠ "用主流库"——算法抄得走，**帧级时序的耦合
+  抄不走**，那部分是大量设备跑出来的整体，拆成片段再拼回去不成立；
+  ② 同一个症状修三次以上没好，先怀疑**架构分层**，别在补丁上叠补丁；
+  ③ 换了库不等于不用懂它的时序——**状态翻转时改结构**这类错误，库也救不了你。
+
 ---
 
 ## 5. 已拍板的产品决策（别再翻出来重问）
@@ -393,6 +440,7 @@ GitHub `hexgmskr/NoteONE` 公开、tag `v1.0.0` + Release 挂正式签名 APK。
 | **许可证换 AGPL-3.0-or-later**（2026-12-12） | `LICENSE` 换 AGPL-3.0 全文，旧 MIT 逐字存为 `LICENSE-MIT`；v1.0.0 及更早仍 MIT，此后版本为 AGPL-3.0-or-later；**不打 tag**，发版时再定版本号 | 现状是纯离线，义务与 GPLv3 相同，选 AGPL 只为 §13：将来做同步/云备份时"只部署、不发布源码"这条路被堵死。依赖全为 Apache-2.0 / BSD-3，可并入；v1.0.0 的 MIT 授权不可回收。完整理由与发布检查清单见 `docs/adr/0006` |
 | **配色固定基线 + 主色降色度**（2026-12-13） | 关掉动态取色，浅/深两套都改成固定基线表；primary 一组在 **OKLCH** 里色度 ×0.66（P40 `6750A4`→`65588E`、P30 `4F378B`→`4C4076`、P80 `D0BCFF`→`CDC1ED`），明度与色相不动 | 升级 HyperOS 4 后动态种子变成几何壁纸，浅色下最高饱和 0.10、卡片对底 1.21:1，整页发灰。改用基线紫后又反过来：P40 的 C\*=51.5、P30 的 53.5 是画面唯一的高纯度（其余 4–20），而 FAB 对底只有 1.23:1（浅）/1.99:1（深），低于 WCAG 2.2 SC 1.4.11 的 3:1——浓度成了唯一能证明它存在的东西，读作"重"。降色度后对比度对基本不变（白字/P40 6.29、P40/卡片 4.85、P80/深底 11.02、P90/P30 7.09）。**深色 FAB 仍 2.04:1，靠阴影立起来，本次没修** |
 | **标签管理：删维度 = 连删其下标签**（2026-12-13） | 维度层长按拖动排序、向右滑删整个维度（二次确认报数量）；值层同样长按拖动 + 滑删。顺序偏好一律以**归一化值**为 key；维度删空后偏好里的名字与值序列**当场清掉**，之后每次读顺序再收敛一次。页面去掉「取消 / 完成」——边改边存，离开即保存 | 维度不是实体（`tag.namespace` 就是维度本身），"删维度"只能是"删光它下面的标签"，没有空维度可留。顺序早先按**展示值**落盘，`MV` / `OLED` 这类 label 与 `normalizedValue` 对不上，重开就退回原序（用户报的"调了不生效"）；维度删空后它的名字与值串一直留在 SharedPreferences 里，重建同名维度会让旧顺序复活。两处都已在数据层堵掉（`TagOrdering.retainOnly` + `normalizedKeysOf`），并有用例钉住 |
+| **拖动重排改用 `sh.calvin.reorderable`**（2026-12-14） | 不再自研拖拽状态机，换 Apache-2.0 的 `sh.calvin.reorderable:reorderable:3.1.0`；长按 500ms 起拖走它的 `longPressDraggableHandle`，`onMove` 里**同步**落库 | 自研版从 12-11 到 12-14 改了七轮，最后仍剩「落位闪一下」。根因不是参数：这个功能的正确性同时依赖**数据到达时机**（`StateFlow → 重组` 跨调度、帧数不定）、**LazyList 首项重锚**（`updateScrollPositionIfTheFirstItemWasMoved`）、**`animateItem` 的起始基准是布局位置而非视觉位置**、**手势生命周期**（绑在 item 上会被回收）——四者在 Compose 里没有显式同步手段。为了避免重锚，自研时只能让"拖动期不改数据"，于是必须同时维护「视觉坐标」与「布局坐标」两套值，提交时那次交接就是闪动的来源；每修一处，另一处的表现就浮上来。库只有一套坐标（拖动中实时改数据 + suspend `onMove` + 内部互斥），库文档自己就写着"`onMove` 返回前必须更新列表，否则会闪烁"——它是用契约规避，不是用参数调。引入前验证：`foundation` 1.7.0 被 BOM 抬到 1.10.4、`kotlin-stdlib` 1.9.0 抬到 2.2.10，**无降级** |
 
 **中文按 Unicode 码点排序，不是拼音**（`#萌宠#灵动#自然` 实际渲染 `#灵动#自然#萌宠`）。
 用户已知悉，并用自定义顺序功能消解了这个问题。
@@ -676,13 +724,14 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 - `ui/edit/EditScreen.kt` —— morph 图标的画布必须写 `ICON_GLYPH / MorphGeometry.SCALE`
   （= 20.45dp）。直接写 `ICON_GLYPH`（18dp）会让动画里的对号比静态那个小 12%，
   表现为「点下去缩一下、动画结束又长回来」——2026-12-09 真机反馈过。
-- `ui/tagorder/TagOrderScreen.kt` 末尾 —— `LEVEL_SLIDE_MS`（维度层 ⇄ 值层切换）
-- `ui/tagorder/TagOrderScreen.kt` 末尾 —— 标签管理的排序手势与行观感：
-  `ROW_HEIGHT` 48 / `ROW_GAP` 8（步距 = 拖动的量化单位，改一个要一起看另一个）、
-  `REVEAL_WIDTH` 96（滑开露出的删除按钮宽度）、`SETTLE_MS` 120（松手后把位移滑到
-  整格的时长）、`EDGE_SCROLL` 56 / `EDGE_STEP` 8（拖到边缘自动滚动的触发距离与每帧
-  步长）、`LEVEL_SLIDE_MS` 260（维度层 ⇄ 值层切换）。**行高必须固定**，否则"拖了多远
-  ＝跨了几行"算不准；换位是靠位移换算的，不是 animateItem
+- `ui/tagorder/TagOrderScreen.kt` 末尾 —— 标签管理的行观感：
+  `ROW_HEIGHT` 48 / `ROW_GAP` 8（库按这两个值推算步距，必须与布局一致）、
+  `REVEAL_WIDTH` 96（滑开露出的删除按钮宽度）、`LEVEL_SLIDE_MS` 260
+  （维度层 ⇄ 值层切换）。**行高必须固定**，否则"拖了多远 ＝ 跨了几行"算不准。
+  拖动参数已不归本项目：边缘滚动的触发距离是库的 `scrollThreshold`（默认 48dp，
+  可用 `rememberReorderableLazyListState(scrollThreshold = …)` 覆盖），滚动速度由
+  库按离边缘的远近在 1~10 倍之间插值，不暴露常数——所以这里没有"每帧走几步"
+  这个可调项了
 - `ui/tagorder/TagOrdering.kt` —— 排序比较器
 
 用户明确要求：**UI 布局代码要写注释方便手调**。

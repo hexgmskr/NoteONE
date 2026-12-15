@@ -2,7 +2,6 @@ package io.github.hexgmskr.noteone.ui.tagorder
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,7 +9,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.AnchoredDraggableState
@@ -18,8 +16,6 @@ import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,32 +46,34 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import io.github.hexgmskr.noteone.data.entity.Tag
 import io.github.hexgmskr.noteone.ui.common.CARD_CORNER
 import io.github.hexgmskr.noteone.ui.common.ErrorLine
 import io.github.hexgmskr.noteone.ui.common.NoticeLine
 import kotlin.math.roundToInt
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -86,13 +84,14 @@ import kotlinx.coroutines.launch
  * 「改名/合并」入口——**同义词的收束就该在看得见这一维度全部值的地方做**。
  *
  * **落库语义：边改边存**（每次落点立刻写入顺序偏好，见
- * [TagOrderViewModel.moveNamespace]）。所以本页没有「取消 / 完成」：
- * 侧滑返回、系统返回、点「← 回到维度顺序」都是"留着改好的走"。
+ * [TagOrderViewModel.moveNamespace]）。所以本页没有「取消 / 完成」，也没有
+ * 分层返回按钮：侧滑返回、系统返回都是"留着改好的走"。
  * 早先"点完成才落库 + 取消回滚"的写法会让侧滑返回静默丢改动，两级行为也不一致。
  *
- * **排序手势**：长按条目后上下拖动（见 [ReorderableList]），松手时落点已经量化到
- * 整行，落库不会把行卡在两格之间。↑↓ 按钮已去掉——那不是用户要的交互；
- * 但要照顾读屏，行上留了「上移 / 下移」自定义无障碍操作，不占视觉。
+ * **排序手势**：长按条目后上下拖动（见 [ReorderableList]，底层是
+ * `sh.calvin.reorderable`）。拖动中每跨过半格就落一次库，这是库的契约，也是它
+ * 「只有一套坐标」的前提。↑↓ 按钮已去掉——那不是用户要的交互；但要照顾读屏，
+ * 行上留了「上移 / 下移」自定义无障碍操作，不占视觉。
  */
 @Composable
 fun TagOrderScreen(
@@ -126,7 +125,7 @@ fun TagOrderScreen(
         NoticeLine(state.notice)
 
         // 两层之间横向滑动切换：进层从右滑入、退层往右滑走。
-        // 手势提交、系统返回键、点「← 回到维度顺序」三条路都只是改
+        // 手势提交、系统返回键两条路都只是改
         // [TagOrderUiState.editingValues]，动画由这里统一给——
         // 所以退层不是瞬变（2026-10-03 反馈：移开的页面不该直接消失）。
         AnimatedContent(
@@ -192,7 +191,7 @@ private fun NamespaceLevel(
             itemKey = { it },
             onMove = viewModel::moveNamespace,
             modifier = Modifier.weight(1f),
-        ) { namespace, index, dragModifier ->
+        ) { namespace, index, isDragging, handle ->
             SwipeToRevealDelete(
                 rowKey = namespace,
                 openRowKey = openRow,
@@ -202,7 +201,8 @@ private fun NamespaceLevel(
             ) {
                 OrderRow(
                     label = namespace,
-                    modifier = dragModifier,
+                    interactive = !isDragging,
+                    dragHandle = handle,
                     onClick = { viewModel.editValuesOf(namespace) },
                     moveUp = { viewModel.moveNamespace(index, index - 1) },
                     moveDown = { viewModel.moveNamespace(index, index + 1) },
@@ -259,7 +259,7 @@ private fun ValueLevel(
             itemKey = { it },
             onMove = viewModel::moveValue,
             modifier = Modifier.weight(1f),
-        ) { value, index, dragModifier ->
+        ) { value, index, isDragging, handle ->
             // 同名标签理论上不会出现（(namespace, normalizedValue) 唯一索引），
             // 但 values 是展示值列表，稳妥起见按值取第一条
             val tag = viewModel.findTag(namespace, value)
@@ -272,7 +272,8 @@ private fun ValueLevel(
             ) {
                 OrderRow(
                     label = "#$value",
-                    modifier = dragModifier,
+                    interactive = !isDragging,
+                    dragHandle = handle,
                     // 点整行 = 改名/合并（比小按钮好点中）
                     onClick = tag?.let { doomed -> { viewModel.startManaging(doomed) } },
                     onManage = tag?.let { doomed -> { viewModel.startManaging(doomed) } },
@@ -280,10 +281,6 @@ private fun ValueLevel(
                     moveDown = { viewModel.moveValue(index, index + 1) },
                 )
             }
-        }
-
-        TextButton(onClick = viewModel::doneEditingValues) {
-            Text("← 回到维度顺序")
         }
     }
 
@@ -316,15 +313,26 @@ private fun ValueLevel(
 /**
  * 长按拖动排序的列表。
  *
- * **不引拖拽库**（`reorderable` 这类要做成依赖，本项目两次踩过版本冲突）。
- * 行高固定 [ROW_HEIGHT]，于是"拖了多远"除以步距就是"跨了几行"：
- * 拖动中的行跟着手指走，被跨过的行按步距让位，松手前把落点量化到整行。
+ * 用 `sh.calvin.reorderable`（Apache-2.0）—— Compose 侧这个功能的事实标准，
+ * 不再自研拖拽状态机。原因写在 `docs/HANDOFF.md` §5 与引入那次提交的正文里，
+ * 一句话：这个功能的正确性同时依赖「数据到达时机 / LazyList 首项重锚 /
+ * animateItem 的起始基准 / 手势生命周期」四件事，而这四者在 Compose 里没有
+ * 显式同步手段。自研就必须自己维护「视觉坐标 vs 布局坐标」两套值，提交时的
+ * 那次交接正是闪动的来源（2026-12-11 ~ 12-14 反复出现）。库只有一套坐标：
+ * 拖动中实时改数据，`onMove` 是 suspend 的，返回前数据必须已更新。
  *
- * 量化这一步不能省：若停在两格之间就直接改数据，行的槽位会跳半格。
- * 现在先用 [SETTLE_MS] 把位移滑到最近的整格，再改数据——视觉上行已经停在
- * 自己该在的位置，落库后位置不变，所以不会闪。
+ * ## 三条不能省的约定（照库的文档）
  *
- * 拖到上下边缘自动滚动：内容滚了多少，位移就补回多少，条目始终停在手指下。
+ * 1. `onMove` 里**同步**改数据，不要 `launch`。库在返回后等布局落定；异步改
+ *    会让它在旧布局上继续算，被拖项就闪一下。
+ * 2. `items(key = …)` 与 `ReorderableItem(key = …)` 必须用同一个 key。
+ * 3. 不要在 `ReorderableItem` 里再套 `animateItem()`：库默认已应用
+ *    （`animateItemModifier = Modifier.animateItem()`），重复应用会让非拖动项
+ *    的让位位移叠两次。
+ *
+ * 边缘自动滚动、拖动中的位移、松手后的落位过渡都由库负责（它用
+ * `previousDraggingItemKey` / `previousDraggingItemOffset` 让被拖项从手指位置
+ * 平滑接到新槽位，这正是我们之前手写「两步提交」想达到的效果）。
  */
 @Composable
 private fun <T> ReorderableList(
@@ -332,49 +340,55 @@ private fun <T> ReorderableList(
     itemKey: (T) -> Any,
     onMove: (from: Int, to: Int) -> Unit,
     modifier: Modifier = Modifier,
-    row: @Composable (item: T, index: Int, dragModifier: Modifier) -> Unit,
+    /**
+     * 一行。`isDragging = true` 表示它正被按住拖动，此时点击与滑删都不该生效；
+     * [handle] 是挂在这一行上的长按拖动句柄。
+     */
+    row: @Composable (item: T, index: Int, isDragging: Boolean, handle: Modifier) -> Unit,
 ) {
-    val density = LocalDensity.current
-    val pitchPx = with(density) { (ROW_HEIGHT + ROW_GAP).toPx() }
-    val rowPx = with(density) { ROW_HEIGHT.toPx() }
-    val edgePx = with(density) { EDGE_SCROLL.toPx() }
-    val stepPx = with(density) { EDGE_STEP.toPx() }
-
+    val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
 
-    /** 正在被拖的行；null = 没在拖。 */
-    var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    // 这个 lambda 每次重组都是新实例，而库只在首次 remember 时捕获它；
+    // 走 rememberUpdatedState 保证换位时调用到的是最新那个
+    val liveMove by rememberUpdatedState(onMove)
 
-    /** 当前行相对自己槽位的位移（像素，向下为正）。 */
-    var dragOffset by remember { mutableFloatStateOf(0f) }
+    /**
+     * 上一次落点是不是首行（下标 0）。
+     *
+     * 只在下面 [SideEffect] 里读，**组合期不读**——所以写它不会引起重组，
+     * 钉子恰好只会在「数据变了的那次组合」里落一次。
+     */
+    var landedOnTop by remember { mutableStateOf(false) }
 
-    /** 松手后的"归位"动画期间为 true：此时不再接受新的拖动增量。 */
-    var settling by remember { mutableStateOf(false) }
-
-    fun targetIndex(from: Int, offset: Float): Int {
-        if (items.isEmpty()) return 0
-        return (from + (offset / pitchPx).roundToInt()).coerceIn(0, items.lastIndex)
+    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+        landedOnTop = to.index == 0
+        // 同步改数据：库在 onMove 返回后等布局落定
+        liveMove(from.index, to.index)
     }
 
-    LaunchedEffect(draggingIndex, settling) {
-        val from = draggingIndex ?: return@LaunchedEffect
-        if (settling) return@LaunchedEffect
-        while (isActive) {
-            val top = from * pitchPx -
-                listState.firstVisibleItemIndex * pitchPx -
-                listState.firstVisibleItemScrollOffset + dragOffset
-            val viewport = listState.layoutInfo.viewportSize.height
-            val delta = when {
-                top < edgePx -> -stepPx
-                top + rowPx > viewport - edgePx -> stepPx
-                else -> 0f
-            }
-            if (delta != 0f) {
-                // 滚了多少就补多少位移：条目继续贴着手指
-                dragOffset += listState.scrollBy(delta)
-            }
-            withFrameNanos { }
+    // 被拖项落到首行之后，把视口重新钉在顶部。
+    //
+    // **库自己钉不住**：它在改数据*之前*调 `requestScrollToItem`，而那个钉子只对
+    // 「下一次测量」有效（清空 `lastKnownFirstItemKey`）。偏偏它当场就请求了一次
+    // 测量，那次跑在数据到达组合之前、用的还是旧列表——测完 key 又被写回旧首项，
+    // 钉子作废。随后 LazyList 按 key 重锚：旧首项还在，只是被挪到了下标 1，于是
+    // 视口跟着下移一行，被拖到 0 的项整行滚出窗口。它一离开组合窗口，拖动句柄的
+    // `DisposableEffect.onDispose` 就触发 `onDragStopped()`——真机表现是
+    // 「手指没抬，条目自己松手、跳到第一个、页面错位」（2026-12-14 取证确认）。
+    //
+    // 所以要在**数据已经变了的那次组合**里重新钉一次：组合先于测量，钉子对紧接着
+    // 的那次测量生效，视口留在顶部，被拖项不会被顶出去。
+    //
+    // 必须是 `SideEffect` 而不是 `LaunchedEffect`：后者是异步的，轮到它时这一帧
+    // 已经测完了。`offset` 写 0 而不是读当前值——顶部唯一稳定的位置就是 (0, 0)，
+    // 读到的非零 offset 只是动画滚动留下的中间值，照搬会把被拖项推到视口上方。
+    //
+    // 只处理首行这一种落点：其余落点 `to > first`（自动滚动时视口总比被拖项快一格），
+    // 旧首项不动，本来就不会重锚。
+    SideEffect {
+        if (landedOnTop && listState.firstVisibleItemIndex == 0) {
+            listState.requestScrollToItem(0, 0)
         }
     }
 
@@ -384,62 +398,24 @@ private fun <T> ReorderableList(
         verticalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
         itemsIndexed(items, key = { _, item -> itemKey(item) }) { index, item ->
-            val from = draggingIndex
-            val to = from?.let { targetIndex(it, dragOffset) }
-            // 拖动中的行跟手走；被跨过的行按步距让位（跨过谁，谁就退一格）
-            val shift = when {
-                from == null -> 0f
-                index == from -> dragOffset
-                to != null && from < to && index in (from + 1)..to -> -pitchPx
-                to != null && to < from && index in to until from -> pitchPx
-                else -> 0f
-            }
-
-            val dragModifier = Modifier.pointerInput(index) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = {
-                        draggingIndex = index
-                        dragOffset = 0f
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        if (!settling) dragOffset += amount.y
-                    },
-                    onDragEnd = {
-                        val start = draggingIndex ?: return@detectDragGesturesAfterLongPress
-                        val end = targetIndex(start, dragOffset)
-                        val snapped = (end - start) * pitchPx
-                        settling = true
-                        scope.launch {
-                            try {
-                                animate(
-                                    initialValue = dragOffset,
-                                    targetValue = snapped,
-                                    animationSpec = tween(SETTLE_MS),
-                                ) { value, _ -> dragOffset = value }
-                            } finally {
-                                draggingIndex = null
-                                dragOffset = 0f
-                                settling = false
-                            }
-                            if (end != start) onMove(start, end)
-                        }
-                    },
-                    onDragCancel = {
-                        draggingIndex = null
-                        dragOffset = 0f
-                        settling = false
-                    },
+            ReorderableItem(reorderState, key = itemKey(item)) { isDragging ->
+                row(
+                    item,
+                    index,
+                    isDragging,
+                    // 长按满 500ms 才起拖（与全局一致），起拖给一次触觉确认
+                    Modifier.longPressDraggableHandle(
+                        onDragStarted = {
+                            // 长按满 500ms 才起拖（与全局一致），起拖给一次触觉确认
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onDragStopped = {
+                            // 拖动结束（松手，或被回收打断）就撤销"落在首行"的标记，
+                            // 否则之后任何一次重组都会把视口按回顶部
+                            landedOnTop = false
+                        },
+                    ),
                 )
-            }
-
-            Box(
-                modifier = Modifier
-                    // 抬到邻行之上，免得拖动中的卡片被下一行压掉半截
-                    .zIndex(if (from == index) 1f else 0f)
-                    .graphicsLayer { translationY = shift },
-            ) {
-                row(item, index, dragModifier)
             }
         }
     }
@@ -449,31 +425,39 @@ private fun <T> ReorderableList(
 @Composable
 private fun OrderRow(
     label: String,
-    modifier: Modifier = Modifier,
+    /** false = 拖动中：点击与无障碍操作都不生效。 */
+    interactive: Boolean = true,
+    /** 长按拖动句柄（库提供），挂在卡片上。 */
+    dragHandle: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onManage: (() -> Unit)? = null,
     moveUp: () -> Unit,
     moveDown: () -> Unit,
 ) {
-    // 长按拖拽对读屏用户不可用，所以补「上移 / 下移」自定义操作：
-    // 视觉上不占位置，TalkBack 里念得出来
-    val base = modifier
+    // **这条链的结构必须恒定**：拖动一开始 [interactive] 就翻转，若结构随之增减
+    // element（早先是条件性挂 `semantics` 与 `clickable`），Compose 会更新链上的
+    // 节点，挂在同一条链上的拖动句柄随之失效——真机表现是"长按有触觉，但拖不动"
+    // （2026-12-14）。所以语义与点击**始终挂**，只让 `enabled` 变。
+    val base = Modifier
         .fillMaxWidth()
         .height(ROW_HEIGHT)
         .semantics {
+            // 长按拖拽对读屏用户不可用，补「上移 / 下移」自定义操作：
+            // 视觉上不占位置，TalkBack 里念得出来
             customActions = listOf(
                 CustomAccessibilityAction("上移") { moveUp(); true },
                 CustomAccessibilityAction("下移") { moveDown(); true },
             )
         }
-    val rowModifier = if (onClick != null) base.clickable(onClick = onClick) else base
+        // 拖动中置 false：否则长按后原地松手会被当成点击，闪进下一层
+        .clickable(enabled = interactive && onClick != null) { onClick?.invoke() }
 
     // 一行 = 一张卡片（与列表页的记录卡片同一套容器色），不再是一排"悬在黑底上的
     // 文字"——2026-10-03 反馈：条目要肉眼可见。
     Surface(
         shape = RoundedCornerShape(CARD_CORNER),
         color = CardDefaults.cardColors().containerColor,
-        modifier = rowModifier,
+        modifier = base.then(dragHandle),
     ) {
         Row(
             modifier = Modifier
@@ -576,15 +560,25 @@ private fun SwipeToRevealDelete(
             Text("删除")
         }
 
-        // 面层：行内容。不透明底色（与页面同色）盖住按钮；拖动 + 跟手偏移。
+        // 面层：行内容。拖动 + 跟手偏移。
         //
         // **offset 必须在 anchoredDraggable 之前（更外层）**：命中测试跟着
         // placement 走——写在里面的话，拖动层仍占着未平移的整行范围，
         // 把底下露出的删除按钮全盖住（视觉上按钮在、点它却没反应，真机实测）。
+        //
+        // **这里刻意不铺底色**：行内容自身是不透明的卡片（圆角）。早先铺了一层
+        // 矩形底色来挡删除按钮，结果卡片圆角之外露出矩形的四个角——拖动时这一行
+        // 被 zIndex 抬到邻行之上，那四个角就成了压在别人卡片上的"黑三角"
+        // （2026-12-13 真机反馈）。卡片本身已经挡得住按钮，不需要这层。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offset.roundToInt(), 0) }
+                // **不能按 isDragging 条件性挂这条手势**（早先那样做过）：拖动一开始
+                // isDragging 翻转，链上少一个 element，整条行的手势节点被更新/重建，
+                // 拖动句柄当场失效——真机表现是"长按有触觉，但拖不动"（2026-12-14）。
+                // 横向手势与拖动本来就不抢：长按期间纵向由 handle 消费，横向由这里
+                // 先到 slop，两者互斥。所以始终挂着。
                 .anchoredDraggable(
                     state = state,
                     orientation = Orientation.Horizontal,
@@ -592,8 +586,7 @@ private fun SwipeToRevealDelete(
                         state = state,
                         positionalThreshold = { totalDistance -> totalDistance * 0.5f },
                     ),
-                )
-                .background(MaterialTheme.colorScheme.background),
+                ),
         ) {
             content()
         }
@@ -740,12 +733,3 @@ private val ROW_GAP = 8.dp
 
 /** 滑开后露出的删除按钮宽度。 */
 private val REVEAL_WIDTH = 96.dp
-
-/** 松手后把位移滑到整格的时长。再长会挡着下一次长按。 */
-private const val SETTLE_MS = 120
-
-/** 拖到距上下边缘多近开始自动滚动。 */
-private val EDGE_SCROLL = 56.dp
-
-/** 自动滚动每帧走多远。太快会拖飞，太慢够不到目标。 */
-private val EDGE_STEP = 8.dp
